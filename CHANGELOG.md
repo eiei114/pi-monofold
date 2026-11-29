@@ -6,6 +6,10 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+### Fixed
+
+- Count CR-only line breaks in character-limited file previews without changing the displayed text.
+
 ## [0.12.18] - 2026-11-17
 
 ### Changed

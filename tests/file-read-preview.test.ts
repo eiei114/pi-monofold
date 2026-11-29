@@ -60,6 +60,21 @@ describe("buildFileReadResponse", () => {
     assert.doesNotMatch(result.text, /efgh/);
   });
 
+  for (const [name, newline] of [["CR", "\r"], ["LF", "\n"], ["CRLF", "\r\n"]] as const) {
+    it(`counts ${name} lines without changing preview text when only maxChars is set`, () => {
+      const content = ["first", "second", "third"].join(newline);
+      const preview = `first${newline}sec`;
+      const result = buildFileReadResponse(content, { maxChars: preview.length }, stat, {
+        relativePath: "chars.txt",
+      });
+
+      assert.equal(result.details.lineCount, 3);
+      assert.equal(result.details.previewLineCount, 2);
+      assert.equal(result.details.truncated, true);
+      assert.ok(result.text.includes(`\n--- preview ---\n${preview}\n\n[truncated] Showing 2 of 3 lines`));
+    });
+  }
+
   it("backs off when an emoji straddles maxChars", () => {
     const result = buildFileReadResponse("a😀b", { maxChars: 2 }, stat, { relativePath: "emoji.txt" });
 

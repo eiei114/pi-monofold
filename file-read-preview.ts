@@ -175,7 +175,7 @@ export function buildFileReadResponse(
     const charResult = truncateChars(content, limits.maxChars);
     previewText = charResult.text;
     truncated = charResult.truncated || previewText.length < content.length;
-    previewLineCount = previewText === "" ? 0 : previewText.split("\n").length;
+    previewLineCount = previewText === "" ? 0 : splitLines(previewText).length;
     previewCharacterCount = previewText.length;
   } else {
     const defaultLines = takeHeadLines(lines, DEFAULT_PREVIEW_LINES);

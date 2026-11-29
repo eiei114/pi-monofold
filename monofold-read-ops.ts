@@ -111,7 +111,7 @@ export async function runMonofoldSearch(
   const searchCaps = resolveSearchCaps({ maxMatches: options?.maxMatches, maxChars: options?.maxChars });
   const result = await runCommand(
     "rg",
-    ["--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**", query, searchPath],
+    ["--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**", "-e", query, "--", searchPath],
     {
       cwd,
       signal: options?.signal,

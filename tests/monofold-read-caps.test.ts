@@ -84,6 +84,26 @@ describe("capSearchOutput", () => {
     assert.equal(result.truncated, true);
     assert.ok(result.returnedMatchCount < 3);
   });
+
+  it("stops at an oversized first match but retains it when it fits exactly", () => {
+    const first = `src/long.ts:1:${"a".repeat(100)}`;
+    const raw = `${first}\nsrc/short.ts:2:b`;
+    const tooSmall = capSearchOutput(raw, resolveSearchCaps({ maxMatches: 2, maxChars: first.length - 1 }));
+
+    assert.equal(tooSmall.matchCount, 2);
+    assert.equal(tooSmall.returnedMatchCount, 0);
+    assert.equal(tooSmall.truncated, true);
+    assert.ok(tooSmall.hint);
+    assert.equal(tooSmall.text, `\n\n${tooSmall.hint}`);
+
+    const exact = capSearchOutput(raw, resolveSearchCaps({ maxMatches: 2, maxChars: first.length }));
+
+    assert.equal(exact.matchCount, 2);
+    assert.equal(exact.returnedMatchCount, 1);
+    assert.equal(exact.truncated, true);
+    assert.ok(exact.hint);
+    assert.equal(exact.text, `${first}\n\n${exact.hint}`);
+  });
 });
 
 describe("capTreeLines", () => {

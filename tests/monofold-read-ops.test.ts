@@ -88,6 +88,24 @@ describe("buildMonofoldTree", () => {
 });
 
 describe("runMonofoldSearch", () => {
+  it("passes a leading-hyphen regex as the explicit ripgrep pattern", async () => {
+    const cwd = path.join(os.tmpdir(), "monofold-read-ops-search");
+    let calls = 0;
+    const result = await runMonofoldSearch(async (command, args, options) => {
+      calls += 1;
+      assert.equal(command, "rg");
+      assert.deepEqual(args, [
+        "--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**",
+        "-e", "-draft", "--", "src",
+      ]);
+      assert.equal(options?.cwd, cwd);
+      assert.deepEqual(options?.allowExitCodes, [0, 1]);
+      return { stdout: "src/a.txt:1:-draft", stderr: "", exitCode: 0 };
+    }, cwd, "-draft", "src");
+    assert.equal(calls, 1);
+    assert.equal(result.rawOutput, "src/a.txt:1:-draft");
+  });
+
   it("applies the same search caps as monofold_read mode=search", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-search-"));
     try {

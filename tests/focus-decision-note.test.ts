@@ -70,6 +70,27 @@ describe("validateDecisionNoteDestinationAgainstWorkspaces", () => {
     );
   });
 
+  it("rejects a unique workspace match without read capability and names the target", () => {
+    const writeOnlyWorkspaces = [
+      { targetId: "#0", name: "Control", tags: ["control", "markdown"], capabilities: ["writeDocs"] },
+      { targetId: "#1", name: "Project", tags: ["project", "pi-monofold"], capabilities: ["read", "writeDocs"] },
+    ];
+    let message = "";
+    assert.throws(() =>
+      validateDecisionNoteDestinationAgainstWorkspaces(
+        "focusPresets[0]",
+        { targetTags: ["control"], path: "Decisions/ACTIVE.md" },
+        writeOnlyWorkspaces,
+      ),
+      (error: unknown) => {
+        message = (error as Error).message;
+        return true;
+      },
+    );
+    assert.match(message, /requires read on #0/);
+    assert.match(message, /matched capabilities \[writeDocs\]/);
+  });
+
   it("rejects missing workspace matches", () => {
     assert.throws(
       () =>

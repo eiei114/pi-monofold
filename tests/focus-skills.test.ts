@@ -10,6 +10,7 @@ import {
   resetFocusSkillsWarningState,
   FOCUS_SKILLS_MAX_COUNT,
 } from "../focus-skills.js";
+import { parseFocusPresets, setActiveFocusPresetId } from "../focus-preset.js";
 import type { Skill } from "@earendil-works/pi-coding-agent";
 
 const sampleSkills: Skill[] = [
@@ -124,6 +125,18 @@ describe("stripSkillsSectionFromSystemPrompt", () => {
   });
 });
 
+function warnActivation(
+  presetId: string,
+  focusSkillNames: string[],
+  skills: Skill[],
+  warn: (message: string) => void,
+  calls = 1,
+): void {
+  for (let index = 0; index < calls; index += 1) {
+    warnMissingFocusSkills(presetId, focusSkillNames, skills, warn);
+  }
+}
+
 describe("warnMissingFocusSkills", () => {
   it("warns once per activation for missing skills", () => {
     resetFocusSkillsWarningState();
@@ -133,5 +146,69 @@ describe("warnMissingFocusSkills", () => {
     warnMissingFocusSkills("control", ["missing"], sampleSkills, warn);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /missing/);
+  });
+
+  it("stays silent when every declared skill is discovered", () => {
+    resetFocusSkillsWarningState();
+    const warnings: string[] = [];
+    warnActivation("control", ["commit", "review"], sampleSkills, (message) => warnings.push(message), 2);
+    assert.deepEqual(warnings, []);
+  });
+
+  it("warns once per activation and again after a reactivation reset", () => {
+    resetFocusSkillsWarningState();
+    const warnings: string[] = [];
+    const warn = (message: string) => warnings.push(message);
+
+    warnActivation("control", ["missing-skill"], sampleSkills, warn, 3);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /Focus preset "control"/);
+    assert.match(warnings[0]!, /skill "missing-skill" was not found/);
+
+    resetFocusSkillsWarningState();
+
+    warnActivation("control", ["missing-skill"], sampleSkills, warn, 3);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1]!, /Focus preset "control"/);
+    assert.match(warnings[1]!, /skill "missing-skill" was not found/);
+    assert.equal(warnings[0], warnings[1], "reactivation repeats the same actionable diagnostic");
+  });
+
+  it("re-warns after a real preset reactivation through setActiveFocusPresetId", () => {
+    resetFocusSkillsWarningState();
+    const focusPresets = parseFocusPresets([
+      { id: "control", label: "Control", focusSkills: ["missing-skill"], targets: [{ targetTags: ["control"] }] },
+      { id: "docs", label: "Docs", focusSkills: ["commit"], targets: [{ targetTags: ["docs"] }] },
+    ]);
+    const warnings: string[] = [];
+    const warn = (message: string) => warnings.push(message);
+
+    setActiveFocusPresetId("control", focusPresets);
+    warnActivation("control", ["missing-skill"], sampleSkills, warn, 2);
+    assert.equal(warnings.length, 1);
+
+    setActiveFocusPresetId("docs", focusPresets);
+    warnActivation("docs", ["commit"], sampleSkills, warn, 2);
+    assert.equal(warnings.length, 1);
+
+    setActiveFocusPresetId("control", focusPresets);
+    warnActivation("control", ["missing-skill"], sampleSkills, warn, 2);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1]!, /Focus preset "control"/);
+    assert.match(warnings[1]!, /skill "missing-skill" was not found/);
+  });
+
+  it("warns again when the missing set changes without a reset", () => {
+    resetFocusSkillsWarningState();
+    const warnings: string[] = [];
+    const warn = (message: string) => warnings.push(message);
+
+    warnActivation("control", ["missing-skill"], sampleSkills, warn, 2);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /skill "missing-skill" was not found/);
+
+    warnActivation("control", ["commit", "missing-other"], sampleSkills, warn, 2);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1]!, /skill "missing-other" was not found/);
   });
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import piMultiWorkspace, {
   FOCUS_CONTEXT_MAX_CHARS_PER_FILE,
   FOCUS_CONTEXT_MAX_TOTAL_CHARS,
@@ -10,8 +10,15 @@ import piMultiWorkspace, {
 import { resetActiveFocusSessionState, setActiveFocusPresetId } from "../focus-preset.js";
 
 describe("focus decisionNoteDestination", () => {
+  const ORIGINAL_RUNTIME = process.env.PI_MONOFOLD_RUNTIME;
+
   beforeEach(() => {
     resetActiveFocusSessionState();
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_RUNTIME === undefined) delete process.env.PI_MONOFOLD_RUNTIME;
+    else process.env.PI_MONOFOLD_RUNTIME = ORIGINAL_RUNTIME;
   });
 
   async function makeWorkspaceRoot(options: { includeNote?: boolean } = {}) {
@@ -72,6 +79,21 @@ workspaces:
       | undefined;
     assert.ok(handler);
     return handler;
+  }
+
+  function loadExtension() {
+    const tools = new Map<string, { execute: (...args: any[]) => Promise<any> }>();
+    piMultiWorkspace({
+      on() {},
+      registerTool(options: { name: string; execute: (...args: any[]) => Promise<any> }) {
+        tools.set(options.name, options);
+      },
+      registerCommand() {},
+      registerShortcut() {},
+      sendMessage() {},
+      sendUserMessage() {},
+    } as any);
+    return tools;
   }
 
   it("injects configured decision note content when the file exists", async () => {
@@ -242,5 +264,103 @@ workspaces:
     assert.equal(fileBlocks.length, 1, "Expected exactly 1 context file block (f1.md)");
     // The total cap notice should appear
     assert.match(injectionSection, new RegExp(`Skipped.*after the ${FOCUS_CONTEXT_MAX_TOTAL_CHARS}-character total cap`));
+  });
+
+  it("activates a preset with an accepted destination under a Windows-style stored workspace path", async () => {
+    process.env.PI_MONOFOLD_RUNTIME = "decision-note-test-runtime";
+    const root = await mkdtemp(path.join(tmpdir(), "pi-monofold-decision-note-win-"));
+    const controlRoot = path.join(root, "control");
+    await mkdir(path.join(controlRoot, "Decisions"), { recursive: true });
+    await writeFile(path.join(controlRoot, "Decisions", "ACTIVE.md"), "# Active decisions\n\n- ship it\n", "utf8");
+    const forwardSlashOverlayPath = controlRoot.replace(/\\/g, "/");
+    await mkdir(path.join(root, ".pi"), { recursive: true });
+    await writeFile(
+      path.join(root, ".pi", "monofold.yaml"),
+      `version: 1
+focusPresets:
+  - id: control
+    label: Control
+    decisionNoteDestination:
+      targetTags: [control]
+      path: Decisions/ACTIVE.md
+    targets:
+      - targetTags: [control]
+workspaces:
+  - name: Control
+    path: C:/Users/keisu/Projects/control
+    pathOverlays:
+      decision-note-test-runtime: ${forwardSlashOverlayPath}
+    tags: [control]
+    capabilities: [read, writeDocs]
+    routes:
+      default: Notes
+      decision: Decisions
+`,
+      "utf8",
+    );
+
+    resetActiveFocusSessionState();
+    const warnings: string[] = [];
+    const result = await loadBeforeAgentStart()(
+      { systemPrompt: "base" },
+      {
+        cwd: root,
+        hasUI: true,
+        ui: { notify: (message: string) => warnings.push(message) },
+      },
+    );
+
+    assert.ok(result, "activation must not throw from the workspace-internal relative path guard");
+    assert.match(result.systemPrompt, /Decision note destination: #0 Control \[control\] .*:Decisions\/ACTIVE\.md \(available\)/);
+    assert.match(result.systemPrompt, /### Decision note #0 Control: Decisions\/ACTIVE\.md/);
+    assert.match(result.systemPrompt, /ship it/);
+    assert.equal(warnings.length, 0);
+  });
+
+  it("fails config load when the preset destination is a Windows drive path", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "pi-monofold-decision-note-invalid-win-"));
+    await mkdir(path.join(root, "control", "Decisions"), { recursive: true });
+    await mkdir(path.join(root, ".pi"), { recursive: true });
+    await writeFile(
+      path.join(root, ".pi", "monofold.yaml"),
+      `version: 1
+focusPresets:
+  - id: control
+    label: Control
+    decisionNoteDestination:
+      targetTags: [control]
+      path: C:/notes/ACTIVE.md
+    targets:
+      - targetTags: [control]
+workspaces:
+  - name: Control
+    path: ./control
+    tags: [control]
+    capabilities: [read, writeDocs]
+    routes:
+      default: Notes
+      decision: Decisions
+`,
+      "utf8",
+    );
+
+    resetActiveFocusSessionState();
+    const list = loadExtension().get("monofold_list");
+    assert.ok(list);
+    await assert.rejects(
+      () => list!.execute("1", {}, undefined, undefined, { cwd: root, hasUI: false, ui: { notify: () => {} } }),
+      (error: unknown) => {
+        assert.equal(
+          (error as Error).message,
+          "focusPresets[0].decisionNoteDestination.path must be a workspace-internal relative path: C:/notes/ACTIVE.md",
+        );
+        return true;
+      },
+    );
+    const result = await loadBeforeAgentStart()(
+      { systemPrompt: "base" },
+      { cwd: root, hasUI: true, ui: { notify: () => {} } },
+    );
+    assert.equal(result, undefined);
   });
 });

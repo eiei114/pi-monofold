@@ -57,6 +57,61 @@ describe("parseDecisionNoteDestination", () => {
       /workspace-internal relative path/,
     );
   });
+
+  const windowsAbsoluteAndDrivePaths = [
+    { label: "a forward-slash Windows drive path", path: "C:/notes/ACTIVE.md" },
+    { label: "a backslash Windows drive path", path: String.raw`C:\notes\ACTIVE.md` },
+    { label: "a drive-relative path on another drive", path: "D:notes/ACTIVE.md" },
+    { label: "a UNC share path", path: String.raw`\\server\share\note.md` },
+  ];
+
+  for (const testCase of windowsAbsoluteAndDrivePaths) {
+    it(`rejects ${testCase.label}`, () => {
+      assert.throws(
+        () =>
+          parseDecisionNoteDestination("focusPresets[0]", {
+            targetTags: ["control"],
+            path: testCase.path,
+          }),
+        (error: unknown) => {
+          const message = (error as Error).message;
+          return (
+            message ===
+            `focusPresets[0].decisionNoteDestination.path must be a workspace-internal relative path: ${testCase.path}`
+          );
+        },
+      );
+    });
+  }
+
+  const workspaceInternalPaths = [
+    { label: "a plain relative path", path: "Decisions/ACTIVE.md" },
+    { label: "a dot-prefixed relative path", path: "./Decisions/ACTIVE.md" },
+    { label: "a segment containing a colon", path: "notes/2026-11-30T10:00.md" },
+  ];
+
+  for (const testCase of workspaceInternalPaths) {
+    it(`still accepts ${testCase.label}`, () => {
+      assert.deepEqual(
+        parseDecisionNoteDestination("focusPresets[0]", {
+          targetTags: ["control"],
+          path: testCase.path,
+        }),
+        { targetTags: ["control"], path: testCase.path },
+      );
+    });
+  }
+
+  it("rejects a parent traversal segment", () => {
+    assert.throws(
+      () =>
+        parseDecisionNoteDestination("focusPresets[0]", {
+          targetTags: ["control"],
+          path: "Decisions/../../ACTIVE.md",
+        }),
+      /workspace-internal relative path/,
+    );
+  });
 });
 
 describe("validateDecisionNoteDestinationAgainstWorkspaces", () => {

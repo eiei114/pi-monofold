@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { assertKnownKeys, asStringArray, isRecord, uniqueStrings } from "./validation.js";
 
 type TagMatchableWorkspace = {
@@ -16,6 +18,9 @@ export type FocusDecisionNoteValidationWorkspace = TagMatchableWorkspace & {
 };
 
 const DECISION_NOTE_DESTINATION_KEYS = new Set(["targetTags", "path"]);
+const WINDOWS_ABSOLUTE_PATH_RE = /^[A-Za-z]:[\/]/;
+const WINDOWS_DRIVE_RELATIVE_PATH_RE = /^[A-Za-z]:/;
+const UNC_ABSOLUTE_PATH_RE = /^\\[^\\]+\\[^\\]+/;
 
 /** Parses and validates an optional decisionNoteDestination from preset config. */
 export function parseDecisionNoteDestination(itemLabel: string, value: unknown): FocusDecisionNoteDestination | undefined {
@@ -36,7 +41,14 @@ export function parseDecisionNoteDestination(itemLabel: string, value: unknown):
 
 function assertWorkspaceInternalRelative(label: string, value: string): void {
   const normalized = value.replace(/\\/g, "/");
-  if (normalized.startsWith("/") || normalized.split("/").includes("..")) {
+  if (
+    path.isAbsolute(value) ||
+    normalized.startsWith("/") ||
+    WINDOWS_ABSOLUTE_PATH_RE.test(value) ||
+    WINDOWS_DRIVE_RELATIVE_PATH_RE.test(value) ||
+    UNC_ABSOLUTE_PATH_RE.test(value) ||
+    normalized.split("/").includes("..")
+  ) {
     throw new Error(`${label} must be a workspace-internal relative path: ${value}`);
   }
 }

@@ -47,6 +47,7 @@ import {
 } from "./focus-decision-note.js";
 import {
   buildMonofoldTree,
+  MAX_TREE_DEPTH,
   readMonofoldFile,
   runMonofoldSearch,
 } from "./monofold-read-ops.js";
@@ -1710,7 +1711,7 @@ ${focusInjection.text}` : ""}
       }
       if (params.mode === "tree") {
         const root = params.path ? relativePath(workspace, params.path) : workspace.resolvedPath;
-        const depth = Math.max(0, Math.min(5, params.depth ?? 1));
+        const depth = Math.max(0, Math.min(MAX_TREE_DEPTH, params.depth ?? 1));
         const capped = await buildMonofoldTree(root, depth, { maxEntries: params.maxEntries });
         return {
           content: [{ type: "text", text: capped.text }],
@@ -1930,7 +1931,7 @@ ${focusInjection.text}` : ""}
         const inputPath = stringFlag(parsed.flags, "path", "p") ?? parsed.positional.slice(1).join(" ");
         const depth = Number.parseInt(stringFlag(parsed.flags, "depth", "d") ?? "1", 10);
         const root = inputPath ? relativePath(workspace, inputPath) : workspace.resolvedPath;
-        const treeDepth = Math.max(0, Math.min(5, Number.isFinite(depth) ? depth : 1));
+        const treeDepth = Math.max(0, Math.min(MAX_TREE_DEPTH, Number.isFinite(depth) ? depth : 1));
         const capped = await buildMonofoldTree(root, treeDepth, {
           maxEntries: numberFlag(parsed.flags, "max-entries", "maxEntries", "max-entries"),
         });

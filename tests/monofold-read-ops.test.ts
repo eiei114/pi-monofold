@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import piMultiWorkspace from "../index.js";
 import { DEFAULT_PREVIEW_LINES } from "../file-read-preview.js";
 import { DEFAULT_MAX_ENTRIES, DEFAULT_MAX_MATCHES } from "../read-caps.js";
 import { buildMonofoldTree, MAX_TREE_DEPTH, readMonofoldFile, runMonofoldSearch } from "../monofold-read-ops.js";
@@ -138,6 +140,85 @@ describe("buildMonofoldTree", () => {
         await rm(dir, { recursive: true, force: true });
       }
     });
+  });
+});
+
+describe("tree depth clamp call sites", () => {
+  it("keeps both index.ts tree clamps on the shared MAX_TREE_DEPTH constant", () => {
+    const source = readFileSync("index.ts", "utf8");
+    assert.doesNotMatch(source, /Math\.min\(\s*5\s*,\s*(?:params\.depth|Number\.isFinite\(depth\))/);
+    assert.match(source, /Math\.min\(MAX_TREE_DEPTH, params\.depth \?\? 1\)/);
+    assert.match(source, /Math\.min\(MAX_TREE_DEPTH, Number\.isFinite\(depth\) \? depth : 1\)/);
+  });
+
+  it("returns the same tree from monofold_tree and /monofold:tree above MAX_TREE_DEPTH", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-tree-parity-"));
+    try {
+      let current = path.join(root, "tree");
+      for (let level = 1; level <= MAX_TREE_DEPTH + 2; level += 1) {
+        current = path.join(current, `level-${level}`);
+        await mkdir(current, { recursive: true });
+      }
+      await writeFile(path.join(current, "leaf.txt"), "x", "utf8");
+      await mkdir(path.join(root, ".pi"), { recursive: true });
+      await writeFile(
+        path.join(root, ".pi", "monofold.yaml"),
+        [
+          "version: 1",
+          "workspaces:",
+          "  - name: Tree",
+          "    path: ./tree",
+          "    tags: [tree]",
+          "    capabilities: [read]",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const tools = new Map<string, any>();
+      const commands = new Map<string, any>();
+      const messages: Array<{ content?: string }> = [];
+      piMultiWorkspace({
+        on() {},
+        registerTool(tool: { name: string }) {
+          tools.set(tool.name, tool);
+        },
+        registerCommand(name: string, options: unknown) {
+          commands.set(name, options);
+        },
+        registerShortcut() {},
+        sendMessage(message: { content?: string }) {
+          messages.push(message);
+        },
+        sendUserMessage() {},
+      } as any);
+
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+      const treeTool = tools.get("monofold_read");
+      const treeCommand = commands.get("monofold:tree");
+      assert.ok(treeTool, "monofold_read tool must be registered");
+      assert.ok(treeCommand, "/monofold:tree command must be registered");
+
+      const toolResult = await treeTool.execute(
+        "tree-call",
+        { mode: "tree", workspaceName: "Tree", depth: MAX_TREE_DEPTH + 2 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      await treeCommand.handler(`--depth ${MAX_TREE_DEPTH + 2}`, ctx);
+
+      const toolText = String(toolResult.content[0].text);
+      assert.equal(messages.length, 1);
+      assert.ok(
+        String(messages[0].content).endsWith(toolText),
+        "the slash command must render the same tree as the tool above the clamp",
+      );
+      assert.match(toolText, new RegExp(`level-${MAX_TREE_DEPTH + 1}/`));
+      assert.doesNotMatch(toolText, new RegExp(`level-${MAX_TREE_DEPTH + 2}/`));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

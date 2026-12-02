@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { DEFAULT_PREVIEW_LINES } from "../file-read-preview.js";
 import { DEFAULT_MAX_ENTRIES, DEFAULT_MAX_MATCHES } from "../read-caps.js";
-import { buildMonofoldTree, readMonofoldFile, runMonofoldSearch } from "../monofold-read-ops.js";
+import { buildMonofoldTree, MAX_TREE_DEPTH, readMonofoldFile, runMonofoldSearch } from "../monofold-read-ops.js";
 
 describe("readMonofoldFile", () => {
   it("matches monofold_read safe preview defaults for large files", async () => {
@@ -84,6 +84,60 @@ describe("buildMonofoldTree", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("depth clamp boundaries", () => {
+    async function makeNestedFixture(): Promise<string> {
+      const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-tree-clamp-"));
+      let current = dir;
+      for (let level = 1; level <= MAX_TREE_DEPTH + 2; level += 1) {
+        current = path.join(current, `level-${level}`);
+        await mkdir(current);
+      }
+      await writeFile(path.join(current, "leaf.txt"), "x", "utf8");
+      return dir;
+    }
+
+    it("clamps depths above MAX_TREE_DEPTH to the same output as MAX_TREE_DEPTH", async () => {
+      const dir = await makeNestedFixture();
+      try {
+        const atMax = await buildMonofoldTree(dir, MAX_TREE_DEPTH);
+        const aboveMax = await buildMonofoldTree(dir, MAX_TREE_DEPTH + 2);
+        assert.equal(aboveMax.text, atMax.text);
+        assert.equal(aboveMax.returnedEntryCount, atMax.returnedEntryCount);
+        assert.equal(aboveMax.truncated, atMax.truncated);
+        assert.match(atMax.text, new RegExp(`level-${MAX_TREE_DEPTH + 1}/`));
+        assert.doesNotMatch(atMax.text, new RegExp(`level-${MAX_TREE_DEPTH + 2}/`));
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("clamps negative depths to the same output as depth 0", async () => {
+      const dir = await makeNestedFixture();
+      try {
+        const zero = await buildMonofoldTree(dir, 0);
+        const negative = await buildMonofoldTree(dir, -1);
+        assert.equal(negative.text, zero.text);
+        assert.equal(zero.text, "level-1/");
+        assert.equal(zero.truncated, false);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps in-range depths distinct so depth 2 reaches one level deeper than depth 1", async () => {
+      const dir = await makeNestedFixture();
+      try {
+        const shallow = await buildMonofoldTree(dir, 1);
+        const deeper = await buildMonofoldTree(dir, 2);
+        assert.equal(shallow.text, "level-1/\nlevel-1/level-2/");
+        assert.equal(deeper.text, "level-1/\nlevel-1/level-2/\nlevel-1/level-2/level-3/");
+        assert.equal(deeper.returnedEntryCount, shallow.returnedEntryCount + 1);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
   });
 });
 

@@ -6,8 +6,11 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.19] - 2026-12-03
+
 ### Fixed
 
+- Refuse Windows absolute, drive-relative, UNC and leading-slash paths, plus `..` segments, in every workspace-internal path guard (`monofold_write` filename, legacy write command, route paths, context files and the read path), so the same string is rejected with the same message on every host platform. `focus-decision-note.ts` now exports the shared guard.
 - Count CR-only line breaks in character-limited file previews without changing the displayed text.
 
 ## [0.12.18] - 2026-11-17

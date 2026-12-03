@@ -40,6 +40,7 @@ import {
   warnMissingFocusSkills,
 } from "./focus-skills.js";
 import {
+  assertWorkspaceInternalRelative,
   findDecisionNoteWorkspace,
   formatDecisionNoteDestinationLabel,
   warnUnavailableDecisionNoteDestination,
@@ -286,12 +287,6 @@ function asPathOverlayMap(label: string, value: unknown): RuntimePathOverlayMap 
 
 function isInside(parent: string, child: string): boolean {
   return isPathInsideWorkspace(parent, child);
-}
-
-function assertWorkspaceInternalRelative(label: string, value: string): void {
-  if (path.isAbsolute(value) || normalizeSlashes(value).split("/").includes("..")) {
-    throw new Error(`${label} must be a workspace-internal relative path: ${value}`);
-  }
 }
 
 function assertProjectPath(label: string, value: string): void {

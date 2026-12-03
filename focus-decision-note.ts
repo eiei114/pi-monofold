@@ -39,7 +39,8 @@ export function parseDecisionNoteDestination(itemLabel: string, value: unknown):
   return { targetTags, path: value.path.trim() };
 }
 
-function assertWorkspaceInternalRelative(label: string, value: string): void {
+/** Rejects absolute, Windows drive, UNC and parent-traversal paths regardless of host platform. */
+export function assertWorkspaceInternalRelative(label: string, value: string): void {
   const normalized = value.replace(/\\/g, "/");
   if (
     path.isAbsolute(value) ||

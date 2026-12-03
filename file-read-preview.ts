@@ -73,6 +73,31 @@ function truncateChars(text: string, maxChars: number): { text: string; truncate
   return { text: text.slice(0, splitsPair ? maxChars - 1 : maxChars), truncated: true };
 }
 
+function widerRangeAdvice(details: FileReadDetails): string {
+  const lineWindowUsed = details.head !== undefined || details.tail !== undefined;
+  if (!lineWindowUsed) {
+    return "use head, tail, and/or maxChars for a larger bounded range";
+  }
+  if (details.maxChars !== undefined) {
+    return "use a larger maxChars for a wider bounded range";
+  }
+  if (details.includeContent) {
+    // A line window ignores includeContent, so only head/tail can widen it.
+    return "use a larger head and/or tail for a wider bounded range";
+  }
+  return "";
+}
+
+function nextStepHint(details: FileReadDetails): string {
+  const advice = [
+    details.includeContent ? "" : "Pass includeContent: true for full content",
+    widerRangeAdvice(details),
+  ]
+    .filter((part) => part.length > 0)
+    .join(", or ");
+  return `${advice.charAt(0).toUpperCase()}${advice.slice(1)}.`;
+}
+
 export function truncationHint(details: FileReadDetails): string {
   const parts: string[] = [];
   if (details.truncated) {
@@ -80,9 +105,8 @@ export function truncationHint(details: FileReadDetails): string {
       `Showing ${details.previewLineCount} of ${details.lineCount} lines and ${details.previewCharacterCount} of ${details.characterCount} characters.`,
     );
   }
-  parts.push(
-    "Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range.",
-  );
+  // Name only the options this caller has not used yet.
+  parts.push(nextStepHint(details));
   return parts.join(" ");
 }
 
@@ -183,7 +207,11 @@ export function buildFileReadResponse(
     const charResult = truncateChars(previewText, DEFAULT_PREVIEW_CHARS);
     previewText = charResult.text;
     truncated = charResult.truncated || defaultLines.length < lines.length;
-    previewLineCount = previewText === "" ? 0 : previewText.split("\n").length;
+    // Join/split is not reversible when the last included line is empty: the trailing
+    // "\n" would make splitLines drop that real line. Only re-split when the clip is
+    // the reason the text is shorter, which is the case that used to count a phantom line.
+    previewLineCount =
+      previewText === "" ? 0 : charResult.truncated ? splitLines(previewText).length : defaultLines.length;
     previewCharacterCount = previewText.length;
   }
 

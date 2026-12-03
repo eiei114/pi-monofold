@@ -240,7 +240,7 @@ Do not tell users to prefer `/monofold:read` over `/monofold:explore`. Legacy co
 1. Read the workspace-relative file from disk.
 2. Return a text block with file metadata (`Path`, `Byte size`, `Characters`, `Lines`, `Modified`).
 3. Append `--- preview ---` and the preview body.
-4. If the preview is smaller than the full file, append `[truncated]` plus a hint: pass `includeContent: true` for the full body, or use `head`, `tail`, and/or `maxChars` for a larger bounded slice.
+4. If the preview is smaller than the full file, append `[truncated]` plus a hint that names only the options this call has not used yet (`includeContent: true` for the full body, `head`/`tail` for a line window, a larger `maxChars` for a wider bounded slice).
 
 **Default preview limits:** first **20** lines, then clip to **2,000** characters (whichever is stricter). Small files that already fit both limits are returned in full with `truncated: false` in tool `details`.
 

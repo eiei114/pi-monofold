@@ -6,6 +6,8 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.20] - 2026-12-03
+
 ### Fixed
 
 - Make the truncated file preview hint name only the read options the caller has not used yet, so `{ includeContent: true, maxChars }` reads no longer re-suggest `includeContent: true`, and count default-preview lines with the shared line splitter so a character cut that lands on a newline is not reported as an extra line.

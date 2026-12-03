@@ -5,6 +5,7 @@ import {
   DEFAULT_PREVIEW_LINES,
   buildFileReadResponse,
   truncationHint,
+  type FileReadDetails,
 } from "../file-read-preview.js";
 
 const stat = { size: 100, mtime: new Date("2026-06-01T12:00:00.000Z") };
@@ -150,5 +151,136 @@ describe("buildFileReadResponse", () => {
     assert.equal(result.details.previewLineCount, 3);
     assert.equal(result.details.previewCharacterCount, content.length);
     assert.ok(result.text.endsWith(`\n--- preview ---\n${content}`));
+  });
+
+  it("does not re-suggest includeContent when a maxChars cap clipped the full-content read", () => {
+    const content = "line\n".repeat(500);
+    const result = buildFileReadResponse(content, { includeContent: true, maxChars: 50 }, stat, {
+      relativePath: "capped.txt",
+    });
+
+    assert.equal(result.details.truncated, true);
+    assert.equal(result.details.previewLineCount, 10);
+    assert.equal(result.details.previewCharacterCount, 50);
+    assert.ok(
+      result.text.endsWith(
+        "[truncated] Showing 10 of 500 lines and 50 of 2500 characters." +
+          " Use head, tail, and/or maxChars for a larger bounded range.",
+      ),
+    );
+    assert.doesNotMatch(result.text, /includeContent/);
+    assert.match(result.text, /maxChars/);
+  });
+
+  it("keeps the shipped hint wording for a default preview read", () => {
+    const content = `${Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+    const result = buildFileReadResponse(content, {}, stat, { relativePath: "large.txt" });
+
+    assert.equal(result.details.truncated, true);
+    assert.ok(
+      result.text.endsWith(
+        "[truncated] Showing 20 of 30 lines and 150 of 231 characters." +
+          " Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range.",
+      ),
+    );
+  });
+
+  it("counts an empty last preview line of a clipped default preview instead of dropping it", () => {
+    const lines = Array.from({ length: 60 }, (_, index) =>
+      index === 19 ? "" : `line ${index + 1} ${"p".repeat(6)}`,
+    );
+    const result = buildFileReadResponse(lines.join("\n"), {}, stat, { relativePath: "empty-line.txt" });
+
+    assert.equal(result.details.truncated, true);
+    assert.equal(result.details.lineCount, 60);
+    assert.equal(result.details.previewLineCount, 20);
+    assert.ok(
+      result.text.endsWith(
+        "[truncated] Showing 20 of 60 lines and 276 of 876 characters." +
+          " Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range.",
+      ),
+    );
+  });
+
+  it("keeps the real line count when the default preview is not clipped", () => {
+    const trailingEmptyLine = `${Array.from({ length: 19 }, (_, index) => `line ${index + 1}`).join("\n")}\n\n`;
+    const trailingResult = buildFileReadResponse(trailingEmptyLine, {}, stat, { relativePath: "trailing.txt" });
+
+    assert.equal(trailingResult.details.truncated, false);
+    assert.equal(trailingResult.details.lineCount, 20);
+    assert.equal(trailingResult.details.previewLineCount, 20);
+
+    const singleBlank = buildFileReadResponse("a\n\n", {}, stat, { relativePath: "blank.txt" });
+
+    assert.equal(singleBlank.details.truncated, false);
+    assert.equal(singleBlank.details.lineCount, 2);
+    assert.equal(singleBlank.details.previewLineCount, 2);
+  });
+
+  for (const [name, newline] of [["CR", "\r"], ["LF", "\n"], ["CRLF", "\r\n"]] as const) {
+    it(`does not count a phantom ${name} line when the maxChars cut lands on the newline`, () => {
+      const content = ["first", "second", "third"].join(newline);
+      const result = buildFileReadResponse(content, { maxChars: `first${newline}`.length }, stat, {
+        relativePath: "chars.txt",
+      });
+
+      assert.equal(result.details.truncated, true);
+      assert.equal(result.details.lineCount, 3);
+      assert.equal(result.details.previewLineCount, 1);
+      assert.equal(result.details.previewCharacterCount, `first${newline}`.length);
+    });
+
+    it(`does not count a phantom ${name} line when the default preview clip lands on a newline`, () => {
+      // 124-character lines make the 2,000-character clip stop exactly after 16 newlines.
+      const content = `${Array.from({ length: 60 }, () => "x".repeat(124)).join(newline)}${newline}`;
+      const result = buildFileReadResponse(content, {}, stat, { relativePath: "wide.txt" });
+
+      assert.equal(result.details.truncated, true);
+      assert.equal(result.details.lineCount, 60);
+      assert.equal(result.details.previewLineCount, 16);
+      assert.equal(result.details.previewCharacterCount, DEFAULT_PREVIEW_CHARS);
+    });
+  }
+});
+
+describe("truncationHint", () => {
+  const details: FileReadDetails = {
+    byteSize: 100,
+    characterCount: 100,
+    lineCount: 10,
+    modifiedTime: "2026-06-01T12:00:00.000Z",
+    truncated: true,
+    previewLineCount: 2,
+    previewCharacterCount: 20,
+    includeContent: false,
+  };
+  const shown = "Showing 2 of 10 lines and 20 of 100 characters.";
+
+  it("names every unused option for the shapes that still have one", () => {
+    for (const [options, advice] of [
+      [{}, "Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range."],
+      [
+        { maxChars: 20 },
+        "Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range.",
+      ],
+      [{ includeContent: true, maxChars: 20 }, "Use head, tail, and/or maxChars for a larger bounded range."],
+      [{ head: 1, tail: 1 }, "Pass includeContent: true for full content."],
+      [
+        { head: 1, tail: 1, maxChars: 20 },
+        "Pass includeContent: true for full content, or use a larger maxChars for a wider bounded range.",
+      ],
+      [{ includeContent: true, head: 1, tail: 1 }, "Use a larger head and/or tail for a wider bounded range."],
+      [
+        { includeContent: true, head: 1, tail: 1, maxChars: 20 },
+        "Use a larger maxChars for a wider bounded range.",
+      ],
+    ] as const) {
+      assert.equal(truncationHint({ ...details, ...options }), `${shown} ${advice}`, JSON.stringify(options));
+    }
+  });
+
+  it("never repeats a flag the caller already passed", () => {
+    assert.doesNotMatch(truncationHint({ ...details, includeContent: true, maxChars: 20 }), /includeContent/);
+    assert.doesNotMatch(truncationHint({ ...details, head: 1, tail: 1 }), /head|tail/);
   });
 });

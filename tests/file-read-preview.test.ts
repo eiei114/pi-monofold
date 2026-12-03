@@ -185,6 +185,38 @@ describe("buildFileReadResponse", () => {
     );
   });
 
+  it("counts an empty last preview line of a clipped default preview instead of dropping it", () => {
+    const lines = Array.from({ length: 60 }, (_, index) =>
+      index === 19 ? "" : `line ${index + 1} ${"p".repeat(6)}`,
+    );
+    const result = buildFileReadResponse(lines.join("\n"), {}, stat, { relativePath: "empty-line.txt" });
+
+    assert.equal(result.details.truncated, true);
+    assert.equal(result.details.lineCount, 60);
+    assert.equal(result.details.previewLineCount, 20);
+    assert.ok(
+      result.text.endsWith(
+        "[truncated] Showing 20 of 60 lines and 276 of 876 characters." +
+          " Pass includeContent: true for full content, or use head, tail, and/or maxChars for a larger bounded range.",
+      ),
+    );
+  });
+
+  it("keeps the real line count when the default preview is not clipped", () => {
+    const trailingEmptyLine = `${Array.from({ length: 19 }, (_, index) => `line ${index + 1}`).join("\n")}\n\n`;
+    const trailingResult = buildFileReadResponse(trailingEmptyLine, {}, stat, { relativePath: "trailing.txt" });
+
+    assert.equal(trailingResult.details.truncated, false);
+    assert.equal(trailingResult.details.lineCount, 20);
+    assert.equal(trailingResult.details.previewLineCount, 20);
+
+    const singleBlank = buildFileReadResponse("a\n\n", {}, stat, { relativePath: "blank.txt" });
+
+    assert.equal(singleBlank.details.truncated, false);
+    assert.equal(singleBlank.details.lineCount, 2);
+    assert.equal(singleBlank.details.previewLineCount, 2);
+  });
+
   for (const [name, newline] of [["CR", "\r"], ["LF", "\n"], ["CRLF", "\r\n"]] as const) {
     it(`does not count a phantom ${name} line when the maxChars cut lands on the newline`, () => {
       const content = ["first", "second", "third"].join(newline);

@@ -207,7 +207,11 @@ export function buildFileReadResponse(
     const charResult = truncateChars(previewText, DEFAULT_PREVIEW_CHARS);
     previewText = charResult.text;
     truncated = charResult.truncated || defaultLines.length < lines.length;
-    previewLineCount = previewText === "" ? 0 : splitLines(previewText).length;
+    // Join/split is not reversible when the last included line is empty: the trailing
+    // "\n" would make splitLines drop that real line. Only re-split when the clip is
+    // the reason the text is shorter, which is the case that used to count a phantom line.
+    previewLineCount =
+      previewText === "" ? 0 : charResult.truncated ? splitLines(previewText).length : defaultLines.length;
     previewCharacterCount = previewText.length;
   }
 

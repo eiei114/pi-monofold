@@ -160,8 +160,12 @@ describe("buildFileReadResponse", () => {
     });
 
     assert.equal(result.details.truncated, true);
+    assert.equal(result.details.includeContent, true);
+    assert.equal(result.details.maxChars, 50);
     assert.equal(result.details.previewLineCount, 10);
     assert.equal(result.details.previewCharacterCount, 50);
+    // The cap clips the full body, so neither a line window nor the 20-line default preview applies.
+    assert.ok(result.text.includes(`\n--- preview ---\n${content.slice(0, 50)}\n\n[truncated]`));
     assert.ok(
       result.text.endsWith(
         "[truncated] Showing 10 of 500 lines and 50 of 2500 characters." +
@@ -170,6 +174,46 @@ describe("buildFileReadResponse", () => {
     );
     assert.doesNotMatch(result.text, /includeContent/);
     assert.match(result.text, /maxChars/);
+  });
+
+  it("restores the full body when includeContent pairs with a maxChars at or above the file size", () => {
+    const content = `${Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+    for (const maxChars of [content.length, content.length + 100]) {
+      const result = buildFileReadResponse(content, { includeContent: true, maxChars }, stat, {
+        relativePath: "large.txt",
+      });
+
+      assert.equal(result.details.truncated, false, String(maxChars));
+      assert.equal(result.details.includeContent, true);
+      assert.equal(result.details.maxChars, maxChars);
+      assert.equal(result.details.previewLineCount, 40, String(maxChars));
+      assert.equal(result.details.previewCharacterCount, content.length, String(maxChars));
+      assert.ok(result.text.endsWith(`\n--- preview ---\n${content}`), String(maxChars));
+      assert.doesNotMatch(result.text, /\[truncated\]/);
+    }
+  });
+
+  it("keeps the head/tail branch when includeContent is combined with a line window", () => {
+    const content = "a\nb\nc\nd\ne\n";
+    const preview = "a\n... [3 lines omitted] ...\ne";
+    const shown = `Showing 2 of 5 lines and ${preview.length} of ${content.length} characters.`;
+    const result = buildFileReadResponse(content, { includeContent: true, head: 1, tail: 1 }, stat, {
+      relativePath: "head-tail.txt",
+    });
+
+    assert.equal(result.details.includeContent, true);
+    assert.equal(result.details.head, 1);
+    assert.equal(result.details.tail, 1);
+    assert.equal(result.details.truncated, true);
+    assert.equal(result.details.previewLineCount, 2);
+    assert.equal(result.details.previewCharacterCount, preview.length);
+    assert.ok(
+      result.text.endsWith(
+        `\n--- preview ---\n${preview}\n\n[truncated] ${shown}` +
+          " Use a larger head and/or tail for a wider bounded range.",
+      ),
+    );
+    assert.doesNotMatch(result.text, /includeContent/);
   });
 
   it("keeps the shipped hint wording for a default preview read", () => {

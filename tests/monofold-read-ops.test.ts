@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import piMultiWorkspace from "../index.js";
-import { DEFAULT_PREVIEW_LINES } from "../file-read-preview.js";
+import { BINARY_FILE_NOTICE, BINARY_SNIFF_BYTES, DEFAULT_PREVIEW_LINES } from "../file-read-preview.js";
 import { DEFAULT_MAX_ENTRIES, DEFAULT_MAX_MATCHES } from "../read-caps.js";
 import { buildMonofoldTree, MAX_TREE_DEPTH, readMonofoldFile, runMonofoldSearch } from "../monofold-read-ops.js";
 
@@ -34,6 +34,101 @@ describe("readMonofoldFile", () => {
       const result = await readMonofoldFile(filePath, "full.txt", { includeContent: true });
       assert.equal(result.details.truncated, false);
       assert.match(result.text, /beta/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a binary file as metadata only instead of previewing replacement characters", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-"));
+    try {
+      const filePath = path.join(dir, "logo.png");
+      await writeFile(filePath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+
+      const result = await readMonofoldFile(filePath, "logo.png");
+
+      assert.equal(result.details.binary, true);
+      assert.equal(result.details.truncated, false);
+      assert.equal(result.details.byteSize, 6);
+      assert.doesNotMatch(result.text, /\uFFFD/);
+      assert.doesNotMatch(result.text, /--- preview ---|\[truncated\]|Characters:|Lines:/);
+      assert.doesNotMatch(result.text, /includeContent|head|tail|maxChars|larger bounded range/);
+      assert.match(result.text, /^Path: logo\.png\nByte size: 6\nModified: /);
+      assert.ok(result.text.endsWith(BINARY_FILE_NOTICE));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("withholds a binary body when includeContent is true", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-"));
+    try {
+      const filePath = path.join(dir, "logo.png");
+      await writeFile(filePath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+
+      const preview = await readMonofoldFile(filePath, "logo.png");
+      const full = await readMonofoldFile(filePath, "logo.png", { includeContent: true });
+
+      assert.equal(full.details.binary, true);
+      assert.equal(full.details.truncated, false);
+      assert.equal(full.details.includeContent, true);
+      assert.equal(full.text, preview.text);
+      assert.doesNotMatch(full.text, /\uFFFD/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("still previews a UTF-8 file with non-ASCII text", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-"));
+    try {
+      const filePath = path.join(dir, "notes.md");
+      await writeFile(filePath, "中文ノート\nemoji 😀🚀\n", "utf8");
+
+      const result = await readMonofoldFile(filePath, "notes.md");
+
+      assert.equal(result.details.binary, undefined);
+      assert.equal(result.details.truncated, false);
+      assert.doesNotMatch(result.text, /\uFFFD/);
+      assert.ok(result.text.endsWith("\n--- preview ---\n中文ノート\nemoji 😀🚀"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the existing response for an empty file", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-"));
+    try {
+      const filePath = path.join(dir, "empty.txt");
+      await writeFile(filePath, "", "utf8");
+
+      const result = await readMonofoldFile(filePath, "empty.txt");
+
+      assert.equal(result.details.binary, undefined);
+      assert.equal(result.details.truncated, false);
+      assert.equal(result.details.characterCount, 0);
+      assert.equal(result.details.lineCount, 1);
+      assert.match(result.text, /^Path: empty\.txt\nByte size: 0\nCharacters: 0\nLines: 1\nModified: /);
+      assert.doesNotMatch(result.text, /--- preview ---/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("decides binary from a bounded prefix instead of scanning the whole file", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-"));
+    try {
+      const filePath = path.join(dir, "late-nul.txt");
+      // A NUL byte past the sniff window stays unseen: detection is bounded by BINARY_SNIFF_BYTES.
+      await writeFile(
+        filePath,
+        Buffer.concat([Buffer.from("a".repeat(BINARY_SNIFF_BYTES), "utf8"), Buffer.from([0x00])]),
+      );
+
+      const result = await readMonofoldFile(filePath, "late-nul.txt");
+
+      assert.equal(result.details.binary, undefined);
+      assert.match(result.text, /--- preview ---/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

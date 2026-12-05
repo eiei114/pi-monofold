@@ -244,6 +244,8 @@ Do not tell users to prefer `/monofold:read` over `/monofold:explore`. Legacy co
 
 **Default preview limits:** first **20** lines, then clip to **2,000** characters (whichever is stricter). Small files that already fit both limits are returned in full with `truncated: false` in tool `details`.
 
+**Binary files are never previewed:** the first **8 KiB** of the file are sniffed before anything is decoded. A NUL byte, or a high ratio of non-text bytes, marks the file binary, and the response is metadata only: `Path`, `Byte size`, `Modified`, then `Binary file: content is not text, so no preview or full body is returned.` There is no preview body, no `[truncated]` marker and no wider-range hint, and `includeContent: true` returns the same notice instead of a decoded body. Tool `details` then carry `binary: true` with `truncated: false`. Detection reads only that bounded prefix, so a NUL byte beyond it does not make the file binary.
+
 **Opt-in parameters (all positive integers when set):**
 
 | Parameter | Effect |
@@ -254,7 +256,7 @@ Do not tell users to prefer `/monofold:read` over `/monofold:explore`. Legacy co
 | `tail` | Include the last N lines in the preview |
 | `head` + `tail` | Show both ends; omitted middle lines appear as `... [N lines omitted] ...` |
 
-**Tool `details` fields (file):** `truncated`, `characterCount`, `lineCount`, `previewLineCount`, `previewCharacterCount`, `includeContent`, and any of `maxChars` / `head` / `tail` that were set.
+**Tool `details` fields (file):** `truncated`, `characterCount`, `lineCount`, `previewLineCount`, `previewCharacterCount`, `includeContent`, `binary` (only present, as `true`, for a binary file), and any of `maxChars` / `head` / `tail` that were set.
 
 ### Mode: `search`
 
@@ -305,7 +307,7 @@ Prefer `/monofold:explore` for interactive use; use `monofold_read` in agent too
 
 1. Start with default `monofold_read` (no caps raised) unless you already know the file is tiny.
 2. If `details.truncated` is true or the body contains `[truncated]`, decide whether you need more—do not assume the preview is the full file.
-3. Request full content only with `includeContent: true` (file mode, no `head`/`tail`/`maxChars`).
+3. Request full content only with `includeContent: true` (file mode, no `head`/`tail`/`maxChars`). If `details.binary` is true the path is an asset, not a note: no cap and no `includeContent` returns its content.
 4. For partial follow-ups, prefer `head` / `tail` / targeted `search` over dumping entire large files.
 5. Use workspace targeting (`targetTags`, `workspaceName`, etc.) to keep reads inside the intended repo.
 

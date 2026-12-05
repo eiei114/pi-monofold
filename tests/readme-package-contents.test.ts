@@ -14,7 +14,7 @@ function listTestsBlockChildren(tree: string): string[] {
   assert.ok(start >= 0, "tree must include a tests/ block");
   const children: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    const match = line.match(/^│   (?:├──|└──) ([\w-]+\.test\.ts)$/);
+    const match = line.match(/^│   (?:├──|└──) ([\w.-]+\.test\.ts)$/);
     if (!match) break;
     children.push(match[1]);
   }

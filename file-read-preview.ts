@@ -1,6 +1,18 @@
 export const DEFAULT_PREVIEW_LINES = 20;
 export const DEFAULT_PREVIEW_CHARS = 2_000;
 
+/** Leading bytes sniffed to decide whether a file is text before it is decoded. */
+export const BINARY_SNIFF_BYTES = 8_192;
+
+/** Share of non-text bytes in the sniffed prefix that makes a file binary. */
+const BINARY_NON_TEXT_RATIO = 0.3;
+
+/** Shown instead of a preview when the sniffed prefix is not text. */
+export const BINARY_FILE_NOTICE = "Binary file: content is not text, so no preview or full body is returned.";
+
+// Tab, LF, FF and CR are ordinary text whitespace; every other control byte is not.
+const TEXT_CONTROL_BYTES = new Set([0x09, 0x0a, 0x0c, 0x0d]);
+
 export type FileReadOptions = {
   includeContent?: boolean;
   maxChars?: number;
@@ -22,6 +34,8 @@ export type FileReadDetails = {
   previewLineCount: number;
   previewCharacterCount: number;
   includeContent: boolean;
+  /** Set when the leading bytes are not text; the preview body is then withheld. */
+  binary?: boolean;
   maxChars?: number;
   head?: number;
   tail?: number;
@@ -37,6 +51,32 @@ export function assertPositiveInt(value: number, label: string): number {
     throw new Error(`${label} must be a positive integer`);
   }
   return value;
+}
+
+/**
+ * Decide whether a leading byte sample is text.
+ *
+ * A NUL byte is binary on its own. Otherwise control bytes and bytes that do not
+ * decode as UTF-8 (each reported as one U+FFFD) are counted, and a sample above
+ * {@link BINARY_NON_TEXT_RATIO} non-text is binary. Valid UTF-8 text, including
+ * CJK and emoji, never counts a byte.
+ *
+ * @param sample - At most {@link BINARY_SNIFF_BYTES} leading bytes of the file.
+ */
+export function looksBinary(sample: Uint8Array): boolean {
+  if (sample.length === 0) return false;
+  let nonTextBytes = 0;
+  for (const byte of sample) {
+    if (byte === 0x00) return true;
+    if (byte >= 0x20 && byte !== 0x7f) continue;
+    if (TEXT_CONTROL_BYTES.has(byte)) continue;
+    nonTextBytes += 1;
+  }
+  const decoded = new TextDecoder().decode(sample);
+  for (let index = 0; index < decoded.length; index += 1) {
+    if (decoded.charCodeAt(index) === 0xfffd) nonTextBytes += 1;
+  }
+  return nonTextBytes / sample.length > BINARY_NON_TEXT_RATIO;
 }
 
 function splitLines(content: string): string[] {
@@ -247,6 +287,50 @@ export function buildFileReadResponse(
 
   return {
     text: sections.join("\n"),
+    details,
+  };
+}
+
+/**
+ * Build the metadata-only response for a file whose leading bytes are not text.
+ *
+ * Nothing is decoded, so no preview body, no character or line counts and no
+ * wider-range hint are returned: `includeContent`, `head`, `tail` and `maxChars`
+ * cannot make a binary file readable as text.
+ *
+ * @param options - The read options this call was made with, echoed into `details`.
+ * @param fileStat - Size and modification time of the binary file.
+ * @param context - Workspace-relative path shown to the caller.
+ */
+export function buildBinaryFileReadResponse(
+  options: FileReadOptions,
+  fileStat: FileReadFileStat,
+  context: { relativePath: string },
+): FileReadResponse {
+  const limits = resolveExplicitLimits(options);
+  const details: FileReadDetails = {
+    byteSize: fileStat.size,
+    characterCount: 0,
+    lineCount: 0,
+    modifiedTime: fileStat.mtime.toISOString(),
+    truncated: false,
+    previewLineCount: 0,
+    previewCharacterCount: 0,
+    includeContent: limits.includeContent,
+    binary: true,
+    ...(limits.maxChars === undefined ? {} : { maxChars: limits.maxChars }),
+    ...(limits.head === undefined ? {} : { head: limits.head }),
+    ...(limits.tail === undefined ? {} : { tail: limits.tail }),
+  };
+
+  const metadataLines = [
+    `Path: ${context.relativePath}`,
+    `Byte size: ${details.byteSize}`,
+    `Modified: ${details.modifiedTime}`,
+  ];
+
+  return {
+    text: [...metadataLines, "", BINARY_FILE_NOTICE].join("\n"),
     details,
   };
 }

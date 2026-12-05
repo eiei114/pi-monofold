@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  BINARY_FILE_NOTICE,
   DEFAULT_PREVIEW_CHARS,
   DEFAULT_PREVIEW_LINES,
+  buildBinaryFileReadResponse,
   buildFileReadResponse,
+  looksBinary,
   truncationHint,
   type FileReadDetails,
 } from "../file-read-preview.js";
@@ -326,5 +329,69 @@ describe("truncationHint", () => {
   it("never repeats a flag the caller already passed", () => {
     assert.doesNotMatch(truncationHint({ ...details, includeContent: true, maxChars: 20 }), /includeContent/);
     assert.doesNotMatch(truncationHint({ ...details, head: 1, tail: 1 }), /head|tail/);
+  });
+});
+
+describe("looksBinary", () => {
+  it("flags a sample containing a NUL byte as binary", () => {
+    assert.equal(looksBinary(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])), true);
+  });
+
+  it("flags a high ratio of non-text bytes without a NUL byte as binary", () => {
+    assert.equal(looksBinary(Buffer.alloc(64, 0x80)), true);
+  });
+
+  it("keeps valid UTF-8 text with CJK and emoji as text", () => {
+    assert.equal(looksBinary(Buffer.from("中文ノート\nemoji 😀🚀\n", "utf8")), false);
+    assert.equal(looksBinary(Buffer.from("plain ascii\twith\r\nwhitespace\n", "utf8")), false);
+  });
+
+  it("keeps a long text file with a single stray invalid byte as text", () => {
+    const sample = Buffer.concat([Buffer.from("a".repeat(1_000), "utf8"), Buffer.from([0xff])]);
+    assert.equal(looksBinary(sample), false);
+  });
+
+  it("treats an empty sample as text so an empty file keeps its preview response", () => {
+    assert.equal(looksBinary(Buffer.alloc(0)), false);
+  });
+});
+
+describe("buildBinaryFileReadResponse", () => {
+  it("returns metadata plus the binary notice without a preview body or hint", () => {
+    const result = buildBinaryFileReadResponse({}, stat, { relativePath: "assets/logo.png" });
+
+    assert.equal(result.details.binary, true);
+    assert.equal(result.details.truncated, false);
+    assert.equal(result.details.byteSize, 100);
+    assert.equal(result.details.previewLineCount, 0);
+    assert.equal(result.details.previewCharacterCount, 0);
+    assert.equal(
+      result.text,
+      [
+        "Path: assets/logo.png",
+        "Byte size: 100",
+        `Modified: ${stat.mtime.toISOString()}`,
+        "",
+        BINARY_FILE_NOTICE,
+      ].join("\n"),
+    );
+    assert.doesNotMatch(result.text, /--- preview ---/);
+    assert.doesNotMatch(result.text, /\[truncated\]/);
+    assert.doesNotMatch(result.text, /includeContent|head|tail|maxChars|larger bounded range/);
+  });
+
+  it("reports the same notice when includeContent, head, tail and maxChars were requested", () => {
+    const plain = buildBinaryFileReadResponse({}, stat, { relativePath: "assets/logo.png" });
+    const full = buildBinaryFileReadResponse({ includeContent: true, head: 5, tail: 5, maxChars: 40 }, stat, {
+      relativePath: "assets/logo.png",
+    });
+
+    assert.equal(full.details.binary, true);
+    assert.equal(full.details.truncated, false);
+    assert.equal(full.details.includeContent, true);
+    assert.equal(full.details.head, 5);
+    assert.equal(full.details.tail, 5);
+    assert.equal(full.details.maxChars, 40);
+    assert.equal(full.text, plain.text);
   });
 });

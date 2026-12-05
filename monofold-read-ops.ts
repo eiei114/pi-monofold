@@ -1,6 +1,12 @@
-import { readFile, readdir, stat } from "node:fs/promises";
+import { open, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { buildFileReadResponse, type FileReadOptions } from "./file-read-preview.js";
+import {
+  BINARY_SNIFF_BYTES,
+  buildBinaryFileReadResponse,
+  buildFileReadResponse,
+  looksBinary,
+  type FileReadOptions,
+} from "./file-read-preview.js";
 import {
   capSearchOutput,
   capTreeLines,
@@ -67,18 +73,37 @@ export async function shallowTree(
   return lines;
 }
 
+/**
+ * Read at most {@link BINARY_SNIFF_BYTES} leading bytes of a file.
+ *
+ * Detection must never scan a whole file, so the sniff is bounded by the prefix
+ * length rather than by the file size.
+ */
+async function readLeadingBytes(absolutePath: string): Promise<Buffer> {
+  const handle = await open(absolutePath, "r");
+  try {
+    const sample = Buffer.alloc(BINARY_SNIFF_BYTES);
+    const { bytesRead } = await handle.read(sample, 0, BINARY_SNIFF_BYTES, 0);
+    return sample.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function readMonofoldFile(
   absolutePath: string,
   relativePath: string,
   options: FileReadOptions = {},
 ): Promise<MonofoldFileReadResult> {
-  const [content, fileStat] = await Promise.all([readFile(absolutePath, "utf8"), stat(absolutePath)]);
-  const preview = buildFileReadResponse(
-    content,
-    options,
-    { size: fileStat.size, mtime: fileStat.mtime },
-    { relativePath },
-  );
+  const [leadingBytes, fileStat] = await Promise.all([readLeadingBytes(absolutePath), stat(absolutePath)]);
+  const statInfo = { size: fileStat.size, mtime: fileStat.mtime };
+  // A binary file is never decoded: even includeContent must not push mojibake into the transcript.
+  if (looksBinary(leadingBytes)) {
+    const binary = buildBinaryFileReadResponse(options, statInfo, { relativePath });
+    return { text: binary.text, details: binary.details };
+  }
+  const content = await readFile(absolutePath, "utf8");
+  const preview = buildFileReadResponse(content, options, statInfo, { relativePath });
   return { text: preview.text, details: preview.details };
 }
 

@@ -8,6 +8,19 @@ function extractPackageContentsTree(readme: string): string {
   return match[1].replaceAll("\r\n", "\n");
 }
 
+function listTestsBlockChildren(tree: string): string[] {
+  const lines = tree.split("\n");
+  const start = lines.findIndex((line) => line === "├── tests/");
+  assert.ok(start >= 0, "tree must include a tests/ block");
+  const children: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const match = line.match(/^│   (?:├──|└──) ([\w.-]+\.test\.ts)$/);
+    if (!match) break;
+    children.push(match[1]);
+  }
+  return children;
+}
+
 describe("README package contents tree", () => {
   const readme = readFileSync("README.md", "utf8");
   const tree = extractPackageContentsTree(readme);
@@ -23,9 +36,11 @@ describe("README package contents tree", () => {
   });
 
   it("lists every test file under tests/", () => {
-    for (const file of testFiles) {
-      assert.match(tree, new RegExp(file.replaceAll(".", "\\.")), `missing tests/${file}`);
-    }
+    assert.deepEqual(
+      listTestsBlockChildren(tree).sort(),
+      testFiles,
+      "tests/ block must list exactly the .test.ts files under tests/",
+    );
   });
 
   it("documents the CI version bump guard script", () => {

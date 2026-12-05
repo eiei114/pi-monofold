@@ -178,6 +178,7 @@ pi-monofold/
 │   ├── github-actions-pin.test.ts
 │   ├── monofold-read-caps.test.ts
 │   ├── monofold-read-ops.test.ts
+│   ├── path-guard.test.ts
 │   ├── path-normalize.test.ts
 │   ├── pi-sdk-smoke-contract.test.ts
 │   ├── readme-package-contents.test.ts

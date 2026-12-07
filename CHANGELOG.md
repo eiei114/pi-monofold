@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.21] - 2026-12-07
+
+### Fixed
+
+- Refresh the README "Package contents" tree so the `scripts/` and `tests/` entries match the shipped files: list `auto-release.mjs`, `pi-sdk-smoke-process.mjs` and the `.d.mts` declaration files under `scripts/`, and add `tests/pi-sdk-smoke-process.test.mjs`.
+
 ## [0.12.20] - 2026-12-03
 
 ### Fixed

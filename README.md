@@ -52,7 +52,7 @@ pi install -l git:github.com/eiei114/pi-monofold
 Pin a version:
 
 ```powershell
-pi install git:github.com/eiei114/pi-monofold@v0.12.20
+pi install git:github.com/eiei114/pi-monofold@v0.12.21
 ```
 
 Try without installing:
@@ -76,7 +76,7 @@ pi install -l npm:pi-monofold
 Pin a version:
 
 ```powershell
-pi install npm:pi-monofold@0.12.20
+pi install npm:pi-monofold@0.12.21
 ```
 
 Try without installing:
@@ -155,9 +155,14 @@ pi-monofold/
 │   ├── examples.md                 # Command examples
 │   └── release.md                  # Release and publish flow
 ├── scripts/
+│   ├── auto-release.d.mts          # Types for the release workflow helper
+│   ├── auto-release.mjs            # Release workflow helper (tag + publish dispatch)
 │   ├── check-version-bump.mjs      # PR version bump guard (CI)
 │   ├── pi-sdk-smoke.mjs            # Actual pinned Pi RPC lifecycle smoke
+│   ├── pi-sdk-smoke-contract.d.mts # Types for the smoke assertions
 │   ├── pi-sdk-smoke-contract.mjs   # Behavior-v2 smoke assertions
+│   ├── pi-sdk-smoke-process.mjs    # Process wait/kill helpers for the smoke
+│   ├── release-trigger-contract.d.mts # Types for the trigger guard
 │   └── release-trigger-contract.mjs # Release/publish trigger guard
 ├── tests/
 │   ├── file-read-preview.test.ts
@@ -189,7 +194,8 @@ pi-monofold/
 │   ├── tsconfig-publishable-files.test.ts
 │   ├── unknown-path-allows.test.ts
 │   ├── unknown-path-guard.test.ts
-│   └── workspace-path-lookup.test.ts
+│   ├── workspace-path-lookup.test.ts
+│   └── pi-sdk-smoke-process.test.mjs
 ├── CHANGELOG.md
 ├── SECURITY.md
 ├── file-read-preview.ts

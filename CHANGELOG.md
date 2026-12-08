@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.22] - 2026-12-08
+
+### Fixed
+
+- Keep an oversized first search match visible in capped `monofold_read` output: when the first matching line exceeds `maxChars`, `capSearchOutput()` now returns a bounded partial first line instead of an empty body, with the truncation hint and `returnedMatchCount` reflecting the shown content.
+
 ## [0.12.21] - 2026-12-07
 
 ### Fixed

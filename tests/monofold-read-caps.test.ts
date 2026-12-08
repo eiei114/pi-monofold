@@ -85,16 +85,16 @@ describe("capSearchOutput", () => {
     assert.ok(result.returnedMatchCount < 3);
   });
 
-  it("stops at an oversized first match but retains it when it fits exactly", () => {
+  it("shows a bounded partial first match when it exceeds maxChars and retains it when it fits exactly", () => {
     const first = `src/long.ts:1:${"a".repeat(100)}`;
     const raw = `${first}\nsrc/short.ts:2:b`;
     const tooSmall = capSearchOutput(raw, resolveSearchCaps({ maxMatches: 2, maxChars: first.length - 1 }));
 
     assert.equal(tooSmall.matchCount, 2);
-    assert.equal(tooSmall.returnedMatchCount, 0);
+    assert.equal(tooSmall.returnedMatchCount, 1);
     assert.equal(tooSmall.truncated, true);
     assert.ok(tooSmall.hint);
-    assert.equal(tooSmall.text, `\n\n${tooSmall.hint}`);
+    assert.equal(tooSmall.text, `${first.slice(0, first.length - 1)}\n\n${tooSmall.hint}`);
 
     const exact = capSearchOutput(raw, resolveSearchCaps({ maxMatches: 2, maxChars: first.length }));
 
@@ -103,6 +103,19 @@ describe("capSearchOutput", () => {
     assert.equal(exact.truncated, true);
     assert.ok(exact.hint);
     assert.equal(exact.text, `${first}\n\n${exact.hint}`);
+  });
+
+  it("keeps an oversized first line visible with a tiny maxChars cap", () => {
+    const raw = `src/long.ts:1:${"x".repeat(500)}\nsrc/short.ts:2:b`;
+    const caps = resolveSearchCaps({ maxMatches: 5, maxChars: 10 });
+    const result = capSearchOutput(raw, caps);
+
+    assert.equal(result.matchCount, 2);
+    assert.equal(result.returnedMatchCount, 1);
+    assert.equal(result.truncated, true);
+    assert.ok(result.hint);
+    assert.equal(result.text, `${raw.slice(0, 10)}\n\n${result.hint}`);
+    assert.match(result.text, /\[truncated: showing 1 of 2 matches/);
   });
 });
 

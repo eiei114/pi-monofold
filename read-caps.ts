@@ -91,6 +91,9 @@ export function capSearchOutput(rawOutput: string, caps: ResolvedSearchCaps): Se
     const separator = charLimited.length > 0 ? 1 : 0;
     if (charTotal + separator + line.length > caps.maxChars) {
       truncated = true;
+      if (charLimited.length === 0) {
+        charLimited.push(line.slice(0, caps.maxChars));
+      }
       break;
     }
     charLimited.push(line);

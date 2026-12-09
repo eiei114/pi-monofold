@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.23] - 2026-12-09
+
+### Fixed
+
+- Stop `monofold_read` file mode from previewing a binary file as mojibake. The read now sniffs the first 8 KiB and, on a NUL byte or a high ratio of non-text bytes, returns metadata only (`Path`, `Byte size`, `Modified`) followed by `Binary file: content is not text, so no preview or full body is returned.` — no replacement-character body, no `[truncated]` marker and no wider-range hint, including when `includeContent: true` is passed. Tool `details` then carry `binary: true` with `truncated: false`; detection never scans past that bounded prefix, and valid UTF-8 text (CJK, emoji), `head`/`tail`, `maxChars` and empty-file responses are unchanged.
+
 ## [0.12.22] - 2026-12-08
 
 ### Fixed

@@ -52,7 +52,7 @@ pi install -l git:github.com/eiei114/pi-monofold
 Pin a version:
 
 ```powershell
-pi install git:github.com/eiei114/pi-monofold@v0.12.22
+pi install git:github.com/eiei114/pi-monofold@v0.12.23
 ```
 
 Try without installing:
@@ -76,7 +76,7 @@ pi install -l npm:pi-monofold
 Pin a version:
 
 ```powershell
-pi install npm:pi-monofold@0.12.22
+pi install npm:pi-monofold@0.12.23
 ```
 
 Try without installing:
@@ -130,6 +130,8 @@ Agent tools (`monofold_list`, `monofold_read`, `monofold_write`, `monofold_git`,
 | **tree** | Up to **200** entries; traversal depth is capped at **5**. |
 
 When output is cut, the tool response includes a **`[truncated]`** marker (file mode) or a **`[truncated: …]`** footer (search/tree) that states what was shown and how to request more.
+
+**Binary files are never decoded.** File mode sniffs the first **8 KiB** before reading: a NUL byte or a high ratio of non-text bytes returns metadata only (`Path`, `Byte size`, `Modified`) plus a line stating that the file is binary and not previewed — no replacement characters, and no wider-range hint, even with `includeContent: true`. Tool `details` then carry `binary: true` with `truncated: false`.
 
 **Request more content intentionally:**
 

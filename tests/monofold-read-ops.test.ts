@@ -552,7 +552,8 @@ describe("monofold_read search against ripgrep", { skip: ripgrepAvailable ? fals
         undefined,
         ctx,
       );
-      const text = String(result.content[0].text);
+      // ripgrep prints host-native separators, so compare on a normalized copy.
+      const text = String(result.content[0].text).replaceAll("\\", "/");
       assert.match(text, /src\/a\.ts:1:needle/);
       assert.match(text, /packages\/app\/src\/b\.ts:1:needle/);
       assert.match(text, /packages\/app\/src\/c\.ts:1:needle/);
@@ -576,7 +577,7 @@ describe("monofold_read search against ripgrep", { skip: ripgrepAvailable ? fals
         undefined,
         ctx,
       );
-      const text = String(result.content[0].text);
+      const text = String(result.content[0].text).replaceAll("\\", "/");
       assert.match(
         text,
         /^packages\/app\/src\/[bc]\.ts:1:needle\n\n\[truncated: showing 1 of 2 matches \(maxMatches=1, maxChars=8000\)\./,

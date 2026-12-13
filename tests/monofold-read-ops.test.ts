@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -325,7 +326,7 @@ describe("runMonofoldSearch", () => {
       calls += 1;
       assert.equal(command, "rg");
       assert.deepEqual(args, [
-        "--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**",
+        "--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**", "--glob", "!**/node_modules/**",
         "-e", "-draft", "--", "src",
       ]);
       assert.equal(options?.cwd, cwd);
@@ -334,6 +335,25 @@ describe("runMonofoldSearch", () => {
     }, cwd, "-draft", "src");
     assert.equal(calls, 1);
     assert.equal(result.rawOutput, "src/a.txt:1:-draft");
+  });
+
+  it("excludes node_modules with the same globs, timeout and separator as before", async () => {
+    const cwd = path.join(os.tmpdir(), "monofold-read-ops-search");
+    const result = await runMonofoldSearch(async (_command, args, options) => {
+      // shallowTree skips node_modules at every depth, so the glob must not be anchored to the search root only.
+      assert.deepEqual(
+        args.filter((arg, index) => args[index - 1] === "--glob"),
+        ["!.git/**", "!.github/**", "!**/node_modules/**"],
+      );
+      assert.ok(args.indexOf("--") < args.indexOf("node_modules/dep"), "the search root must stay behind --");
+      assert.equal(options?.timeout, 10000);
+      return { stdout: "", stderr: "", exitCode: 1 };
+    }, cwd, "needle", "node_modules/dep", { maxMatches: 7, maxChars: 700 });
+    assert.equal(result.text, "No matches");
+    assert.equal(result.matchCount, 0);
+    assert.equal(result.truncated, false);
+    assert.equal(result.maxMatches, 7);
+    assert.equal(result.maxChars, 700);
   });
 
   it("applies the same search caps as monofold_read mode=search", async () => {
@@ -349,6 +369,246 @@ describe("runMonofoldSearch", () => {
       assert.match(result.text, /\[truncated: showing/);
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("monofold search path scoping", () => {
+  const OUTSIDE_NEEDLE = "needle outside the workspace";
+  const GUARD_MESSAGE =
+    "search path for #0 Scoped [scoped] ./workspace must be a workspace-internal relative path: ";
+
+  async function makeSearchFixture(): Promise<{ root: string; workspace: string }> {
+    const root = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-search-scope-"));
+    const workspace = path.join(root, "workspace");
+    await mkdir(path.join(workspace, "src"), { recursive: true });
+    await writeFile(path.join(workspace, "src", "a.ts"), "needle\n", "utf8");
+    await writeFile(path.join(root, "outside.ts"), `${OUTSIDE_NEEDLE}\n`, "utf8");
+    await mkdir(path.join(root, ".pi"), { recursive: true });
+    await writeFile(
+      path.join(root, ".pi", "monofold.yaml"),
+      [
+        "version: 1",
+        "workspaces:",
+        "  - name: Scoped",
+        "    path: ./workspace",
+        "    tags: [scoped]",
+        "    capabilities: [read]",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    return { root, workspace };
+  }
+
+  function registerMonofold() {
+    const tools = new Map<string, any>();
+    const commands = new Map<string, any>();
+    const messages: Array<{ content?: string; details?: Record<string, unknown> }> = [];
+    piMultiWorkspace({
+      on() {},
+      registerTool(tool: { name: string }) {
+        tools.set(tool.name, tool);
+      },
+      registerCommand(name: string, options: unknown) {
+        commands.set(name, options);
+      },
+      registerShortcut() {},
+      sendMessage(message: { content?: string; details?: Record<string, unknown> }) {
+        messages.push(message);
+      },
+      sendUserMessage() {},
+    } as any);
+    return { tools, commands, messages };
+  }
+
+  /** `..`, a deep traversal and an absolute path outside the workspace must all be refused. */
+  function escapingSearchPaths(root: string): string[] {
+    return ["..", "../../..", root];
+  }
+
+  it("refuses an escaping monofold_read search path before ripgrep runs", async () => {
+    const { root, workspace } = await makeSearchFixture();
+    try {
+      const { tools, messages } = registerMonofold();
+      const read = tools.get("monofold_read");
+      assert.ok(read, "monofold_read tool must be registered");
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+
+      for (const escaping of escapingSearchPaths(root)) {
+        await assert.rejects(
+          () =>
+            read.execute(
+              "search-call",
+              { mode: "search", query: "needle", path: escaping, workspaceName: "Scoped" },
+              undefined,
+              undefined,
+              ctx,
+            ),
+          (error: Error) => {
+            assert.ok(error.message.startsWith(GUARD_MESSAGE), error.message);
+            assert.ok(error.message.endsWith(escaping), "the error must name the rejected path");
+            assert.ok(!error.message.includes(workspace), "the error must not name the resolved workspace path");
+            assert.ok(!error.message.includes(OUTSIDE_NEEDLE));
+            return true;
+          },
+        );
+      }
+      assert.equal(messages.length, 0, "a refused search must not emit output");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses the same escaping search paths in the legacy /monofold:search command", async () => {
+    const { root, workspace } = await makeSearchFixture();
+    try {
+      const { commands, messages } = registerMonofold();
+      const search = commands.get("monofold:search");
+      assert.ok(search, "/monofold:search command must be registered");
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+
+      for (const escaping of escapingSearchPaths(root)) {
+        messages.length = 0;
+        await search.handler(`needle --path ${escaping}`, ctx);
+        assert.equal(messages.length, 1);
+        assert.equal(messages[0].details?.error, `${GUARD_MESSAGE}${escaping}`);
+        const content = String(messages[0].content);
+        assert.match(content, /^## monofold:read\n\nError: /);
+        assert.ok(!content.includes(workspace), "the error must not name the resolved workspace path");
+        assert.doesNotMatch(content, /outside\.ts|needle outside the workspace/);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps both search call sites on the shared workspace-internal guard", () => {
+    const source = readFileSync("index.ts", "utf8");
+    assert.match(source, /workspaceSearchPath\(workspace, params\.path \?\? "\."\)/);
+    assert.match(source, /workspaceSearchPath\(workspace, stringFlag\(parsed\.flags, "path", "p"\) \?\? "\."\)/);
+    assert.doesNotMatch(source, /runMonofoldSearch\([^)]*params\.path \?\? "\."/);
+    assert.doesNotMatch(source, /runMonofoldSearch\([^)]*stringFlag\(parsed\.flags, "path", "p"\)/);
+  });
+});
+
+const ripgrepAvailable = spawnSync("rg", ["--version"], { encoding: "utf8" }).status === 0;
+
+describe("monofold_read search against ripgrep", { skip: ripgrepAvailable ? false : "ripgrep is not installed" }, () => {
+  async function makeDependencyFixture(): Promise<string> {
+    const root = await mkdtemp(path.join(os.tmpdir(), "monofold-read-ops-search-deps-"));
+    const workspace = path.join(root, "workspace");
+    const nested = path.join(workspace, "packages", "app");
+    await mkdir(path.join(workspace, "src"), { recursive: true });
+    await mkdir(path.join(workspace, "node_modules", "dep"), { recursive: true });
+    await mkdir(path.join(nested, "src"), { recursive: true });
+    await mkdir(path.join(nested, "node_modules", "dep"), { recursive: true });
+    await writeFile(path.join(workspace, "src", "a.ts"), "needle\n", "utf8");
+    await writeFile(path.join(nested, "src", "b.ts"), "needle\n", "utf8");
+    await writeFile(path.join(nested, "src", "c.ts"), "needle\n", "utf8");
+    await writeFile(path.join(workspace, "node_modules", "dep", "index.js"), "needle\n", "utf8");
+    await writeFile(path.join(nested, "node_modules", "dep", "index.js"), "needle\n", "utf8");
+    await mkdir(path.join(root, ".pi"), { recursive: true });
+    await writeFile(
+      path.join(root, ".pi", "monofold.yaml"),
+      [
+        "version: 1",
+        "workspaces:",
+        "  - name: Scoped",
+        "    path: ./workspace",
+        "    tags: [scoped]",
+        "    capabilities: [read]",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    return root;
+  }
+
+  function registerReadTool() {
+    const tools = new Map<string, any>();
+    piMultiWorkspace({
+      on() {},
+      registerTool(tool: { name: string }) {
+        tools.set(tool.name, tool);
+      },
+      registerCommand() {},
+      registerShortcut() {},
+      sendMessage() {},
+      sendUserMessage() {},
+    } as any);
+    return tools.get("monofold_read");
+  }
+
+  it("returns workspace matches at any depth but never a node_modules match", async () => {
+    const root = await makeDependencyFixture();
+    try {
+      const read = registerReadTool();
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+      const result = await read.execute(
+        "search-call",
+        { mode: "search", query: "needle", workspaceName: "Scoped" },
+        undefined,
+        undefined,
+        ctx,
+      );
+      // ripgrep prints host-native separators, so compare on a normalized copy.
+      const text = String(result.content[0].text).replaceAll("\\", "/");
+      assert.match(text, /src\/a\.ts:1:needle/);
+      assert.match(text, /packages\/app\/src\/b\.ts:1:needle/);
+      assert.match(text, /packages\/app\/src\/c\.ts:1:needle/);
+      assert.doesNotMatch(text, /node_modules/);
+      assert.equal(result.details.matchCount, 3);
+      assert.equal(result.details.truncated, false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps caps and the truncation footer for an in-workspace path", async () => {
+    const root = await makeDependencyFixture();
+    try {
+      const read = registerReadTool();
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+      const result = await read.execute(
+        "search-call",
+        { mode: "search", query: "needle", path: "packages/app", maxMatches: 1, workspaceName: "Scoped" },
+        undefined,
+        undefined,
+        ctx,
+      );
+      const text = String(result.content[0].text).replaceAll("\\", "/");
+      assert.match(
+        text,
+        /^packages\/app\/src\/[bc]\.ts:1:needle\n\n\[truncated: showing 1 of 2 matches \(maxMatches=1, maxChars=8000\)\./,
+      );
+      assert.doesNotMatch(text, /node_modules/);
+      assert.equal(result.details.matchCount, 2);
+      assert.equal(result.details.returnedMatchCount, 1);
+      assert.equal(result.details.maxMatches, 1);
+      assert.equal(result.details.truncated, true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports no matches for an explicit node_modules path instead of refusing it", async () => {
+    const root = await makeDependencyFixture();
+    try {
+      const read = registerReadTool();
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+      const result = await read.execute(
+        "search-call",
+        { mode: "search", query: "needle", path: "node_modules/dep", workspaceName: "Scoped" },
+        undefined,
+        undefined,
+        ctx,
+      );
+      assert.equal(String(result.content[0].text), "No matches");
+      assert.equal(result.details.matchCount, 0);
+      assert.equal(result.details.truncated, false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

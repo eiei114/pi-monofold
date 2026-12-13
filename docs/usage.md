@@ -262,6 +262,10 @@ Do not tell users to prefer `/monofold:read` over `/monofold:explore`. Legacy co
 
 Runs ripgrep inside the resolved workspace (default path `.`).
 
+**Workspace scoping:** `path` passes the same workspace-internal guard as file and tree mode, so `..`, a deeper traversal, or an absolute path outside the workspace is refused before ripgrep runs. The error names the workspace and the rejected path, and never the resolved absolute workspace path. The legacy `/monofold:search` and `/monofold:read search --path` forms use the same guard.
+
+**Excluded directories:** `.git`, `.github` and `node_modules` (at any depth) never match, so search agrees with the tree view. An explicit `path` inside `node_modules` is still workspace-internal, so it is not refused: it reports `No matches` exactly like a query without hits.
+
 **Default caps:** `maxMatches = 50`, `maxChars = 8000` (output character budget across returned lines).
 
 **Truncation:** When matches or characters exceed the cap, the text ends with:

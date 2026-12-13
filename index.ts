@@ -1230,6 +1230,12 @@ function relativePath(workspace: ResolvedWorkspace, inputPath: string): string {
   return path.join(workspace.resolvedPath, inputPath);
 }
 
+// Search keeps a workspace-relative ripgrep root so match paths stay unchanged; the file/tree guard still applies.
+function workspaceSearchPath(workspace: ResolvedWorkspace, inputPath: string): string {
+  assertWorkspaceInternalRelative(`search path for ${formatWorkspaceLabel(workspace)}`, inputPath);
+  return inputPath;
+}
+
 async function gitSummary(workspace: ResolvedWorkspace): Promise<{ isGit: boolean; status?: string }> {
   const root = await gitRoot(workspace);
   if (!root) return { isGit: false };
@@ -1653,7 +1659,7 @@ ${focusInjection.text}` : ""}
     description: "Read, search, or list files inside a configured Workspace. Requires read capability.",
     parameters: Type.Object({
       mode: Type.String({ description: "file, search, or tree" }),
-      path: Type.Optional(Type.String({ description: "Workspace-relative path for file/tree" })),
+      path: Type.Optional(Type.String({ description: "Workspace-relative path for file/search/tree" })),
       query: Type.Optional(Type.String({ description: "Search query for mode=search" })),
       depth: Type.Optional(Type.Number({ description: "Tree depth, default 1" })),
       includeContent: Type.Optional(
@@ -1723,7 +1729,8 @@ ${focusInjection.text}` : ""}
       }
       if (params.mode === "search") {
         if (!params.query) throw new Error("monofold_read mode=search requires query");
-        const capped = await runMonofoldSearch(runCommand, workspace.resolvedPath, params.query, params.path ?? ".", {
+        const searchPath = workspaceSearchPath(workspace, params.path ?? ".");
+        const capped = await runMonofoldSearch(runCommand, workspace.resolvedPath, params.query, searchPath, {
           signal,
           maxMatches: params.maxMatches,
           maxChars: params.maxChars,
@@ -1945,7 +1952,7 @@ ${focusInjection.text}` : ""}
       if (mode === "search" || mode === "grep") {
         const query = stringFlag(parsed.flags, "query", "q") ?? parsed.positional.slice(1).join(" ");
         if (!query) throw new Error("search mode requires query");
-        const searchPath = stringFlag(parsed.flags, "path", "p") ?? ".";
+        const searchPath = workspaceSearchPath(workspace, stringFlag(parsed.flags, "path", "p") ?? ".");
         const capped = await runMonofoldSearch(runCommand, workspace.resolvedPath, query, searchPath, {
           maxMatches: numberFlag(parsed.flags, "max-matches", "maxMatches", "max-matches"),
           maxChars: numberFlag(parsed.flags, "max-chars", "maxChars", "max-chars"),

@@ -136,7 +136,21 @@ export async function runMonofoldSearch(
   const searchCaps = resolveSearchCaps({ maxMatches: options?.maxMatches, maxChars: options?.maxChars });
   const result = await runCommand(
     "rg",
-    ["--line-number", "--hidden", "--glob", "!.git/**", "--glob", "!.github/**", "-e", query, "--", searchPath],
+    [
+      "--line-number",
+      "--hidden",
+      "--glob",
+      "!.git/**",
+      "--glob",
+      "!.github/**",
+      // shallowTree skips node_modules at every depth, so search excludes it at every depth too.
+      "--glob",
+      "!**/node_modules/**",
+      "-e",
+      query,
+      "--",
+      searchPath,
+    ],
     {
       cwd,
       signal: options?.signal,

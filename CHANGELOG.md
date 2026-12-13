@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.24] - 2026-12-13
+
+### Fixed
+
+- Scope `monofold_read` search to the selected workspace. `mode=search` `path` now passes the same workspace-internal guard that file and tree mode use, so `..`, a deeper traversal or an absolute path outside the workspace is refused before ripgrep runs — for the tool and for the legacy `/monofold:search` and `/monofold:read search --path` forms. The error names the workspace and the rejected path, and never the resolved absolute workspace path. Search also excludes `node_modules` at every depth (`--glob "!**/node_modules/**"`) so it agrees with the tree view, which already skipped `node_modules`; an explicit `path` inside `node_modules` is still workspace-internal, so it is not refused and simply reports `No matches`. Search caps, the truncation footer, match paths and ordering, the existing `.git`/`.github` globs, the timeout and the `--` separator are unchanged.
+
 ## [0.12.23] - 2026-12-09
 
 ### Fixed

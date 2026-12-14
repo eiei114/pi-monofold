@@ -266,6 +266,8 @@ Runs ripgrep inside the resolved workspace (default path `.`).
 
 **Excluded directories:** `.git`, `.github` and `node_modules` (at any depth) never match, so search agrees with the tree view. An explicit `path` inside `node_modules` is still workspace-internal, so it is not refused: it reports `No matches` exactly like a query without hits.
 
+**Failure reporting:** ripgrep exits `0` with matches, `1` without, and `2` (or any other code) when the search itself failed — a malformed pattern such as `(`, an unreadable path, or a missing `rg`. Only `0` and `1` produce a result: `1` reports `No matches`, and every other exit code becomes a tool error of the form `rg search failed (exit 2): <first stderr line>`, bounded to a short excerpt and never naming the resolved absolute workspace path. A failure is never returned as a match list, and the legacy `/monofold:search` and `/monofold:read search` forms report the same error. The 10-second timeout and the ripgrep arguments are unchanged.
+
 **Default caps:** `maxMatches = 50`, `maxChars = 8000` (output character budget across returned lines).
 
 **Truncation:** When matches or characters exceed the cap, the text ends with:

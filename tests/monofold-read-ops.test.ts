@@ -330,7 +330,7 @@ describe("runMonofoldSearch", () => {
         "-e", "-draft", "--", "src",
       ]);
       assert.equal(options?.cwd, cwd);
-      assert.deepEqual(options?.allowExitCodes, [0, 1]);
+      assert.deepEqual(options?.allowExitCodes, [0, 1, 2]);
       return { stdout: "src/a.txt:1:-draft", stderr: "", exitCode: 0 };
     }, cwd, "-draft", "src");
     assert.equal(calls, 1);
@@ -370,6 +370,60 @@ describe("runMonofoldSearch", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("reports an rg exit of 2 as a search failure instead of a match list", async () => {
+    const cwd = path.join(os.tmpdir(), "monofold-read-ops-search-failure");
+    // rg prints a multi-line diagnostic for a malformed pattern; only its first line is quoted.
+    const stderr = "regex parse error:\n    (\n    ^\nerror: unclosed group\n";
+    await assert.rejects(
+      () =>
+        runMonofoldSearch(
+          async (_command, _args, options) => {
+            assert.deepEqual(options?.allowExitCodes, [0, 1, 2]);
+            assert.equal(options?.timeout, 10000);
+            return { stdout: "src/a.txt:1:(", stderr, exitCode: 2 };
+          },
+          cwd,
+          "(",
+          "src",
+        ),
+      (error: Error) => {
+        assert.equal(error.message, "rg search failed (exit 2): regex parse error:");
+        assert.ok(!error.message.includes(cwd), "the error must not name the resolved workspace path");
+        assert.doesNotMatch(error.message, /src\/a\.txt|No matches|truncated: showing/);
+        return true;
+      },
+    );
+  });
+
+  it("keeps an rg exit of 1 as No matches", async () => {
+    const cwd = path.join(os.tmpdir(), "monofold-read-ops-search-failure");
+    const result = await runMonofoldSearch(
+      async () => ({ stdout: "", stderr: "", exitCode: 1 }),
+      cwd,
+      "needle",
+      "src",
+    );
+    assert.equal(result.text, "No matches");
+    assert.equal(result.matchCount, 0);
+    assert.equal(result.truncated, false);
+    assert.equal(result.rawOutput, "");
+  });
+
+  it("bounds a long ripgrep diagnostic and keeps the absolute workspace path out of it", async () => {
+    const cwd = path.join(os.tmpdir(), "monofold-read-ops-search-failure");
+    const stderr = `${path.join(cwd, "locked")}: Permission denied (os error 13) ${"x".repeat(400)}\n`;
+    await assert.rejects(
+      () => runMonofoldSearch(async () => ({ stdout: "", stderr, exitCode: 2 }), cwd, "needle", "."),
+      (error: Error) => {
+        assert.ok(error.message.startsWith("rg search failed (exit 2): ."), error.message);
+        assert.ok(error.message.endsWith("…"), "an over-long diagnostic must be cut short");
+        assert.ok(error.message.length < 260, `the failure message must stay short: ${error.message.length}`);
+        assert.ok(!error.message.includes(cwd), "the error must not name the resolved workspace path");
+        return true;
+      },
+    );
   });
 });
 
@@ -607,6 +661,62 @@ describe("monofold_read search against ripgrep", { skip: ripgrepAvailable ? fals
       assert.equal(String(result.content[0].text), "No matches");
       assert.equal(result.details.matchCount, 0);
       assert.equal(result.details.truncated, false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a malformed pattern as a search failure in the tool and the legacy command", async () => {
+    const root = await makeDependencyFixture();
+    try {
+      const tools = new Map<string, any>();
+      const commands = new Map<string, any>();
+      const messages: Array<{ content?: string; details?: Record<string, unknown> }> = [];
+      piMultiWorkspace({
+        on() {},
+        registerTool(tool: { name: string }) {
+          tools.set(tool.name, tool);
+        },
+        registerCommand(name: string, options: unknown) {
+          commands.set(name, options);
+        },
+        registerShortcut() {},
+        sendMessage(message: { content?: string; details?: Record<string, unknown> }) {
+          messages.push(message);
+        },
+        sendUserMessage() {},
+      } as any);
+      const read = tools.get("monofold_read");
+      const search = commands.get("monofold:search");
+      assert.ok(read, "monofold_read tool must be registered");
+      assert.ok(search, "/monofold:search command must be registered");
+      const ctx = { cwd: root, hasUI: false, ui: { notify() {}, setStatus() {} } };
+
+      // "(" is an unclosed group, so ripgrep exits 2 without printing any match line.
+      await assert.rejects(
+        () =>
+          read.execute(
+            "search-call",
+            { mode: "search", query: "(", workspaceName: "Scoped" },
+            undefined,
+            undefined,
+            ctx,
+          ),
+        (error: Error) => {
+          assert.match(error.message, /^rg search failed \(exit 2\): /);
+          assert.ok(!error.message.includes(root), "the error must not name the resolved workspace path");
+          assert.doesNotMatch(error.message, /needle|truncated: showing|No matches/);
+          return true;
+        },
+      );
+
+      await search.handler("(", ctx);
+      assert.equal(messages.length, 1, "the legacy command must report the failure once");
+      assert.match(String(messages[0].details?.error), /^rg search failed \(exit 2\): /);
+      const content = String(messages[0].content);
+      assert.match(content, /^## monofold:read\n\nError: rg search failed \(exit 2\): /);
+      assert.ok(!content.includes(root), "the legacy error must not name the resolved workspace path");
+      assert.doesNotMatch(content, /src\/a\.ts|needle|truncated: showing/);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

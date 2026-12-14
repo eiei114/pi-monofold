@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.25] - 2026-12-14
+
+### Fixed
+
+- Report ripgrep failures instead of returning them as search results. `monofold_read` `mode=search` collapsed a failed `rg` run into ordinary output, so exit `2` — a malformed pattern such as `(`, an unreadable path, or a missing `rg` — came back through the search caps as if stderr were a list of match lines, with a truncation footer attached. Any exit code other than `0` or `1` is now a search failure: the tool raises `rg search failed (exit 2): <first stderr line>`, bounded to a short excerpt and never naming the resolved absolute workspace path. Both search entry points report it — the tool that `/monofold:explore` drives, and the legacy `/monofold:search` and `/monofold:read search` forms. Exit `1` still reports `No matches`, exit `0` keeps the capped result and the truncation footer, and the ripgrep arguments, the `.git`/`.github`/`node_modules` globs and the 10-second timeout are unchanged.
+
 ## [0.12.24] - 2026-12-13
 
 ### Fixed

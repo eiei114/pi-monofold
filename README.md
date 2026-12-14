@@ -52,7 +52,7 @@ pi install -l git:github.com/eiei114/pi-monofold
 Pin a version:
 
 ```powershell
-pi install git:github.com/eiei114/pi-monofold@v0.12.24
+pi install git:github.com/eiei114/pi-monofold@v0.12.25
 ```
 
 Try without installing:
@@ -76,7 +76,7 @@ pi install -l npm:pi-monofold
 Pin a version:
 
 ```powershell
-pi install npm:pi-monofold@0.12.24
+pi install npm:pi-monofold@0.12.25
 ```
 
 Try without installing:
@@ -134,6 +134,8 @@ When output is cut, the tool response includes a **`[truncated]`** marker (file 
 **Binary files are never decoded.** File mode sniffs the first **8 KiB** before reading: a NUL byte or a high ratio of non-text bytes returns metadata only (`Path`, `Byte size`, `Modified`) plus a line stating that the file is binary and not previewed — no replacement characters, and no wider-range hint, even with `includeContent: true`. Tool `details` then carry `binary: true` with `truncated: false`.
 
 **Search stays inside the workspace.** Every mode resolves `path` through the same workspace-internal guard, so `..`, a deeper traversal, or an absolute path outside the workspace is refused before ripgrep runs; the error names the workspace and the rejected path. Search also excludes `node_modules` at every depth, matching the tree view. An explicit `path` inside `node_modules` is still workspace-internal, so it is not refused — it reports `No matches` like any query without hits.
+
+**A failed search is an error, not a result.** ripgrep exits `0` with matches, `1` without, and `2` when the search itself failed, so a malformed pattern (`(`), an unreadable path or a missing `rg` now surfaces as a tool error — `rg search failed (exit 2): <first stderr line>` — instead of a capped match list. The message is bounded, never names the resolved absolute workspace path, and the legacy commands report it too; exit `1` still reports `No matches`.
 
 **Request more content intentionally:**
 

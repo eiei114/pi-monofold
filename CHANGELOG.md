@@ -6,6 +6,12 @@ This project follows semantic versioning.
 
 ## Unreleased
 
+## [0.12.26] - 2026-12-23
+
+### Changed
+
+- Bump the Pi SDK dev/test pins (`@earendil-works/pi-*`) to 1.10.0 and the other dev dependencies, and regenerate the behavior-v2 smoke evidence against the new SDK. No runtime behaviour change.
+
 ## [0.12.25] - 2026-12-14
 
 ### Fixed
